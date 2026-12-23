@@ -62,6 +62,9 @@ public final class MysterriaVoting extends JavaPlugin implements Listener {
         if (reminderManager != null) {
             reminderManager.stopAllTasks();
         }
+        if (claims != null) {
+            claims.close();
+        }
         cachedMenus.clear();
     }
 
@@ -188,11 +191,13 @@ public final class MysterriaVoting extends JavaPlugin implements Listener {
         if (langConfig.contains(path + ".run-command.console")) {
             List<String> consoleCmds = langConfig.getStringList(path + ".run-command.console");
             // The claim is saved before the reward is dispatched, so a reward is never paid twice.
-            if (!consoleCmds.isEmpty() && claims.claim(p.getUniqueId(), service, System.currentTimeMillis())) {
-                for (String cmd : consoleCmds) {
-                    String formattedCmd = MessageUtils.formatPlain(cmd, placeholders);
-                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), formattedCmd);
-                }
+            if (!consoleCmds.isEmpty()) {
+                claims.claim(p.getUniqueId(), service, System.currentTimeMillis(), player -> {
+                    for (String cmd : consoleCmds) {
+                        String formattedCmd = MessageUtils.formatPlain(cmd, placeholders);
+                        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), formattedCmd);
+                    }
+                });
             }
         }
         if (langConfig.contains(path + ".message")) {
