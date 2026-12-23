@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -24,7 +25,8 @@ import java.util.logging.Level;
 
 /**
  * Persisted record of the vote-menu services each player has already claimed a reward from,
- * stored in {@code claims.yml} as {@code claims.<player uuid>.<service>: <epoch millis>}.
+ * stored in {@code claims.yml} as {@code claims.<player uuid>.<service>: <epoch millis>}, with the claims whose reward
+ * was still on its way listed under {@code undelivered}.
  */
 public final class VoteClaimStore {
     private final JavaPlugin plugin;
@@ -58,6 +60,9 @@ public final class VoteClaimStore {
                 }
             }
         }
+        for (String key : yaml.getStringList("undelivered")) {
+            plugin.getLogger().warning("The server crashed while a vote reward was handed out, check whether the player got it: " + key);
+        }
     }
 
     public boolean isAvailable() {
@@ -85,6 +90,7 @@ public final class VoteClaimStore {
             Player player = Bukkit.getPlayer(playerId);
             if (saved && player != null) {
                 reward.accept(player);
+                save(done -> {});
                 return;
             }
             claims.remove(key);
@@ -99,22 +105,23 @@ public final class VoteClaimStore {
             return;
         }
         claims.keySet().removeAll(undelivered);
-        write(claims);
+        write(claims, Set.of());
     }
 
     private void save(Consumer<Boolean> then) {
         Map<String, Long> copy = new HashMap<>(claims);
+        Set<String> open = Set.copyOf(undelivered);
         writer.execute(() -> {
-            boolean saved = write(copy);
+            boolean saved = write(copy, open);
             if (plugin.isEnabled()) {
                 Bukkit.getScheduler().runTask(plugin, () -> then.accept(saved));
             }
         });
     }
 
-    private boolean write(Map<String, Long> claims) {
+    private boolean write(Map<String, Long> claims, Set<String> undelivered) {
         try {
-            replaceFile(claims);
+            replaceFile(claims, undelivered);
             return true;
         } catch (IOException failure) {
             plugin.getLogger().log(Level.SEVERE, "Could not save claims.yml; vote reward not dispensed", failure);
@@ -122,9 +129,12 @@ public final class VoteClaimStore {
         }
     }
 
-    private void replaceFile(Map<String, Long> claims) throws IOException {
+    private void replaceFile(Map<String, Long> claims, Set<String> undelivered) throws IOException {
         YamlConfiguration yaml = new YamlConfiguration();
         claims.forEach((key, at) -> yaml.set("claims." + key, at));
+        if (!undelivered.isEmpty()) {
+            yaml.set("undelivered", List.copyOf(undelivered));
+        }
         File temp = new File(file.getPath() + ".tmp");
         yaml.save(temp);
         try {
