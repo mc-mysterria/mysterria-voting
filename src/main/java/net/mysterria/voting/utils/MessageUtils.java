@@ -10,12 +10,16 @@ import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MessageUtils {
 
     private final static MiniMessage mm = MiniMessage.miniMessage();
+    private final static Pattern PLACEHOLDER = Pattern.compile("\\{([^}]+)}");
+    /** Configured texts without a placeholder: the same component for every player. */
+    private final static Map<String, Component> FIXED = new ConcurrentHashMap<>();
     private static TranslationManager translationManager;
 
     public static void setTranslationManager(TranslationManager manager) {
@@ -24,7 +28,10 @@ public class MessageUtils {
 
     public static @NotNull Component formatMessage(String message, Map<String, String> placeholders) {
         if (placeholders != null) {
-            Matcher matcher = Pattern.compile("\\{([^}]+)}").matcher(message);
+            if (message.indexOf('{') < 0) {
+                return FIXED.computeIfAbsent(message, mm::deserialize);
+            }
+            Matcher matcher = PLACEHOLDER.matcher(message);
             StringBuilder sb = new StringBuilder();
             while (matcher.find()) {
                 String placeholder = matcher.group(1);
